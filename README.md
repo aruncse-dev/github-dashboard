@@ -42,7 +42,14 @@ The site is an installable web app (PWA): `public/manifest.webmanifest`, icons i
 
 It opens full-screen with its own icon. The service worker caches only the app's own files, so it opens instantly and even offline. It never caches GitHub API calls or the token. A new deploy is picked up on the next launch, because pages load network-first.
 
-Installing needs **HTTPS**, so use the GitHub Pages URL. A plain `http://192.168.x.x` address on the local network can be added to the home screen on iPhone, but it won't install or cache on Android.
+Installing needs **HTTPS**, so use the GitHub Pages (or Vercel) URL. A plain `http://192.168.x.x` address on the local network can be added to the home screen on iPhone, but it won't install or cache on Android, and the device lock (passkeys) only works over HTTPS: there the token can be used for the session only.
+
+### iPhone and iPad
+
+- **Needs iOS / iPadOS 18 or later**, with passkeys in iCloud Keychain (on by default). Older versions can't use the device lock, so the app offers *Use for this session only* and saves nothing.
+- **Add it to the Home Screen.** In a Safari tab, iOS deletes a website's saved data after 7 days without a visit; the encrypted token would go with it and you'd sign in again. Home Screen apps keep their data.
+- The first time, iOS asks to save a passkey named *PR Dashboard* and confirms with Face ID, Touch ID or your passcode. If your browser needs it, the app asks for one more tap (*Finish*) to complete the setup. After that, each unlock is one Face ID / Touch ID prompt.
+- The passkey syncs through iCloud Keychain, but the encrypted token stays on the device where you signed in: on a new device, sign in there too.
 
 ## Token permissions
 

@@ -137,7 +137,7 @@ select.form-control {
 /* ---------- Token screen ---------- */
 .login-wrap {
   display: grid; justify-items: center; align-items: start; min-height: 100vh; min-height: 100dvh;
-  padding: calc(24px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+  padding: calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .login-inner { width: 100%; max-width: 420px; display: grid; justify-items: center; gap: 0; }
 .login-tagline { text-align: center; color: var(--fg-muted); margin: -8px 0 16px; font-size: 14px; }
@@ -176,7 +176,11 @@ header.AppHeader {
   border-bottom: 1px solid var(--border);
   padding-top: env(safe-area-inset-top);
 }
-.hdr { display: flex; align-items: center; gap: 6px; padding: 10px 16px; max-width: 1280px; margin: 0 auto; }
+.hdr {
+  display: flex; align-items: center; gap: 6px; max-width: 1280px; margin: 0 auto;
+  /* Landscape iPhones: keep clear of the notch / Dynamic Island (the page uses viewport-fit=cover). */
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+}
 .hdr-mark { width: 32px; height: 32px; flex: none; margin-right: 4px; }
 .logo { width: 100%; height: 100%; display: block; }
 .views { flex: 1; min-width: 0; display: flex; gap: 2px; align-items: center; }
@@ -192,9 +196,23 @@ header.AppHeader {
   box-shadow: 0 0 0 1px var(--border-muted); object-fit: cover;
 }
 .avatar.sm { width: 20px; height: 20px; }
+.me-btn { flex: none; display: inline-flex; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.me-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hdr > .btn-icon { flex: none; }
+/* Narrow phones (iPhone SE 1st gen, Display Zoom): drop the logo so the view tabs never sit under the buttons. */
+@media (max-width: 359px) { .hdr-mark { display: none; } .hdr { gap: 4px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); } }
+.acct-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.acct-row .seg { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; flex: 0 1 220px; }
+.acct-row .seg button { padding: 0 8px; }
+.acct-btn { width: 100%; justify-content: flex-start; gap: 8px; min-height: 40px; }
+.acct-danger { color: var(--danger); }
+.acct-note { margin: 0; font-size: 12px; }
 
 /* ---------- Filters ---------- */
-main { max-width: 1280px; margin: 0 auto; padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
+main {
+  max-width: 1280px; margin: 0 auto;
+  padding: 16px max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
 .subnav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 10px; }
 
 /* Org / repo context bar: compact org, repo gets the remaining width and may wrap */
@@ -459,6 +477,7 @@ button.st:hover { text-decoration: underline; }
 .Overlay-backdrop {
   position: fixed; inset: 0; background: var(--backdrop); z-index: 50;
   display: flex; align-items: flex-end; justify-content: center;
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
 }
 .Overlay {
   background: var(--overlay); width: 100%; max-width: 480px; border-radius: 12px 12px 0 0;
@@ -535,7 +554,11 @@ mark { background: var(--attention-subtle); color: inherit; border-radius: 2px; 
 /* Files changed */
 .Overlay.wide { max-width: 1012px; height: 92vh; height: 92dvh; }
 /* Full screen code view (toggle in the toolbar) */
-.Overlay.full { max-width: none; width: 100%; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+.Overlay.full {
+  max-width: none; width: 100%; height: 100vh; height: 100dvh; max-height: none; border-radius: 0;
+  /* Installed iPhone app: stay clear of the status bar, Dynamic Island / notch and home indicator. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 .Overlay-backdrop:has(> .Overlay.full) { padding: 0; }
 .Overlay-header .Overlay-title.fpath { font-size: 14px; }
 /* Toolbar row that stays put while the code scrolls */
@@ -558,6 +581,7 @@ mark { background: var(--attention-subtle); color: inherit; border-radius: 2px; 
 .files-found .btn { min-height: 24px; padding: 0 6px; font-size: 12px; }
 .diff mark { background: var(--attention-subtle); box-shadow: 0 0 0 1px var(--attention); border-radius: 2px; }
 .files-jump { flex: 1 1 180px; min-width: 0; min-height: 32px; padding: 4px 28px 4px 10px; font-size: 13px; width: auto; }
+@media (pointer: coarse) { .files-jump { font-size: 16px; } } /* iOS zooms into smaller fields on tap */
 /* One column that never grows past the dialog: wide diffs scroll inside their file box. */
 .code-body { touch-action: pan-x pan-y; grid-template-columns: minmax(0, 1fr); }
 .files-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--fg-muted); }
@@ -669,7 +693,7 @@ button.code-entry:hover { background: var(--canvas-subtle); }
 
 /* Toasts */
 .toasts {
-  position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+  position: fixed; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));
   z-index: 100; display: grid; gap: 8px; justify-items: center; pointer-events: none;
 }
 .toast {
