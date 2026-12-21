@@ -10,7 +10,8 @@ Please don't open a public issue. Use **Security → Report a vulnerability** on
 
 | Threat | Protection |
 |---|---|
-| Token sent somewhere else | No backend. The token lives in this browser's `localStorage` and goes only to `api.github.com`; the Content-Security-Policy (`connect-src 'self' https://api.github.com`) makes the browser block any other destination, and the app's request code refuses any URL that isn't on `api.github.com`. |
+| Someone with your phone, or a copy of the browser's storage | Device lock (`src/lock.ts`). The token is stored only as AES-GCM ciphertext under a key derived from a passkey's PRF output, which the phone releases only after a fingerprint, face or passcode check (user verification is required and checked). The decrypted token is kept in memory only, and dropped after 1 minute in the background, 10 minutes idle, or on *Lock now*. Tokens saved in plain text by older versions are wiped on first load. Without passkey PRF support, a token can be used for the session only and is never saved. |
+| Token sent somewhere else | No backend. The token goes only to `api.github.com`; the Content-Security-Policy (`connect-src 'self' https://api.github.com`) makes the browser block any other destination, and the app's request code refuses any URL that isn't on `api.github.com`. |
 | Script injection (XSS) stealing the token | CSP `script-src 'self'`: no inline or third-party scripts. All GitHub data is escaped before display; PR descriptions and comments (GitHub's HTML) pass a strict allowlist sanitizer (`src/markdown.ts`) that drops scripts, styles, SVG/MathML, forms and event attributes, and allows only http(s)/mailto links. |
 | Clickjacking (tricking a tap on Merge) | The app refuses to run inside a frame (`src/main.ts`). On hosts that send headers: `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Leaking URLs or tokens to other sites | `Referrer-Policy: no-referrer`; external links use `noopener noreferrer`. The service worker never caches API calls. |
@@ -22,7 +23,7 @@ Please don't open a public issue. Use **Security → Report a vulnerability** on
 ## Hosting
 
 - **GitHub Pages** (current): CSP comes from the `<meta>` tag the build adds. Pages can't send headers, which is why the frame guard lives in the app.
-  - **Shared origin:** every Pages site of an account is served from the same origin, `https://aruncse-dev.github.io`, and browsers give one origin one `localStorage`. Any other Pages site under this account (another repo's Pages, or an `aruncse-dev.github.io` repo) could read the saved token. Today no other aruncse-dev repo uses Pages. **Keep it that way**, or serve this app from Vercel or a custom domain, which gets its own origin. `*.vercel.app` sites are separate origins, so Vercel doesn't have this issue.
+  - **Shared origin:** every Pages site of an account is served from the same origin, `https://aruncse-dev.github.io`, and browsers give one origin one `localStorage`. Any other Pages site under this account (another repo's Pages, or an `aruncse-dev.github.io` repo) could read what this app saves (the token is encrypted under the passkey, but cached PR data and the ciphertext could be taken, and malicious code on that origin could wait for an unlock). Today no other aruncse-dev repo uses Pages. **Keep it that way**, or serve this app from Vercel or a custom domain, which gets its own origin. `*.vercel.app` sites are separate origins, so Vercel doesn't have this issue.
 - **Vercel**: `vercel.json` sets the build and the full header set (CSP with `frame-ancestors`, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP). The build fails if `vercel.json` drifts from the headers in `vite.config.ts`.
 - **Netlify / Cloudflare Pages**: the build writes the same headers to `dist/_headers`.
 
@@ -52,5 +53,6 @@ These live in GitHub settings, not in code. Check them once:
 ## Using a token safely
 
 - Prefer a **fine-grained** token limited to the repositories you need, with an **expiry** (e.g. 30–90 days) and only the permissions in the README table. Skip *Contents: Read and write* unless you merge from the app.
-- Use **Forget token** on shared devices. Anyone who can run code in this browser profile (a malicious extension, for example) can read `localStorage`; keep extensions to a minimum in the browser you use for this.
+- Use **Forget token** on shared devices. The device lock protects the saved token, but while the app is unlocked the token is in the page's memory: code running inside the page (a malicious browser extension, for example) could read it then. Keep extensions to a minimum in the browser you use for this.
+- The lock protects the token on this device. It doesn't stop a token that's already been copied elsewhere: use short expiries and revoke any token you think was exposed.
 - If a token may have leaked, revoke it at GitHub → Settings → Developer settings → Personal access tokens. GitHub's security log shows where it was used.

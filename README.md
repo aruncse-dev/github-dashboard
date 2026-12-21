@@ -3,7 +3,7 @@
 A small, mobile-friendly page for doing quick pull-request work on GitHub from anywhere:
 pick an org and repo (with ★ favourites), list open and closed PRs, see review and CI check status, view changed files and diffs, submit a review (approve, request changes or comment), and merge. A **Code** view browses any branch of the repo, file by file.
 
-**The token never leaves your browser.** There's no backend. The page stores your token in `localStorage` on your device and sends it only to `https://api.github.com`. The production build includes a Content-Security-Policy (`connect-src https://api.github.com`), so the browser itself blocks requests anywhere else.
+**The token never leaves your browser, and it's locked behind your phone's fingerprint, face or passcode.** There's no backend. After you sign in, the app creates a passkey and saves the token only encrypted with a key that passkey produces after a biometric or passcode check (WebAuthn PRF). It asks again every time the app opens, after 1 minute in the background, after 10 minutes idle, or when you tap the lock icon. The token is sent only to `https://api.github.com`, and the production Content-Security-Policy (`connect-src 'self' https://api.github.com`) makes the browser block requests anywhere else. Browsers that can't do this (no passkey PRF support) can use a token for the current session only; it's never saved.
 
 ## Run locally
 
@@ -100,7 +100,7 @@ If your org enforces SAML SSO, authorize the token for the org (GitHub → Setti
 - Star (☆) orgs and repos in the pickers. Favourites always come first, and the pickers open on the Favourites tab.
 - The org list and each org's 30 most recently updated repos are cached in `localStorage` (`gh_pr_cache_v2`). The app fetches them only the first time, or when you tap **Sync** in a picker. Typing in the repo picker searches every repo in the org on GitHub. The header ↻ button reloads PRs only.
 - A single repository is always selected; there's no "all repositories" view. On load the app restores your last org and repo. If there isn't one, it picks the first favourite org and its first favourite repo, falling back to the most recently updated repo.
-- **Forget token** clears the token, the cache and the last selection, but keeps favourites (`gh_pr_favs`).
+- **Forget token** clears the encrypted token, the cache and the last selection, but keeps favourites (`gh_pr_favs`). The passkey stays in your phone's password manager (named *PR Dashboard*) and is reused at the next sign-in; delete it there if you stop using the app.
 
 The search box accepts GitHub search syntax (`author:name`, `label:bug`, `head:branch`, `base:main`, `review:approved`, `status:failure`, `created:>=2026-01-01`, `#123`). A suggestion dropdown offers these filters and their values, plus your recent searches. Use ↑/↓ and Enter, or tap.
 

@@ -36,7 +36,7 @@
           <p class="login-error hidden" id="loginError" role="alert"></p>
           <button class="btn btn-primary btn-lg" id="loginBtn" type="submit">Sign in</button>
           <button class="btn btn-lg hidden" id="loginContinue" type="button">Continue with limited features</button>
-          <p class="d-muted">🔒 Stored only in this browser and sent only to api.github.com.</p>
+          <p class="d-muted">🔒 Saved only in encrypted form, unlocked by your phone’s fingerprint, face or passcode. Sent only to api.github.com.</p>
         </form>
 
         <div class="callout">
@@ -71,6 +71,22 @@
       </div>
     </section>
 
+    <!-- Device lock: set up after sign-in, then needed every time the app opens -->
+    <section id="lock" class="login-wrap hidden">
+      <div class="login-inner">
+        <div class="login-logo" data-logo></div>
+        <h1 class="login-title" id="lockTitle">PR Dashboard is locked</h1>
+        <div class="login" id="lockBox">
+          <p class="lock-text" id="lockText">Unlock with your fingerprint, face or phone passcode.</p>
+          <p class="login-error hidden" id="lockError" role="alert"></p>
+          <button class="btn btn-primary btn-lg" id="lockMain" type="button"><span data-icon="lock"></span><span id="lockMainLabel">Unlock</span></button>
+          <button class="btn btn-lg hidden" id="lockNew" type="button">Use a new passkey</button>
+          <button class="btn btn-lg hidden" id="lockSession" type="button">Use for this session only (not saved)</button>
+          <button class="btn btn-invisible" id="lockForget" type="button">Forget token and sign in again</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Main app -->
     <section id="app" class="hidden">
       <header class="AppHeader">
@@ -82,6 +98,7 @@
           </nav>
           <button class="btn btn-invisible btn-icon" id="themeBtn" title="Theme: auto" aria-label="Toggle theme">◐</button>
           <button class="btn btn-invisible btn-icon" id="refreshBtn" title="Refresh" aria-label="Refresh" data-icon="sync"></button>
+          <button class="btn btn-invisible btn-icon" id="lockBtn" title="Lock now" aria-label="Lock now" data-icon="lock"></button>
           <button class="btn btn-invisible btn-icon" id="logoutBtn" title="Forget token on this device" aria-label="Forget token" data-icon="signout"></button>
           <img class="avatar" id="meAvatar" alt="" referrerpolicy="no-referrer">
         </div>

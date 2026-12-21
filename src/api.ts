@@ -1,5 +1,6 @@
-// Thin GitHub client. The token lives only in this browser's localStorage and is sent
-// only to api.github.com (the production CSP enforces that too).
+// Thin GitHub client. The token is held only in memory while the app is unlocked (at rest it's
+// encrypted under the device passkey, see lock.ts) and is sent only to api.github.com
+// (the production CSP enforces that too).
 
 const API = 'https://api.github.com';
 
@@ -29,9 +30,21 @@ export const storage = {
   },
 };
 
-export const getToken = (): string | null => storage.get(TOKEN_KEY);
-export const saveToken = (token: string): void => storage.set(TOKEN_KEY, token);
-export const forgetToken = (): void => storage.remove(TOKEN_KEY);
+let memoryToken: string | null = null;
+export const getToken = (): string | null => memoryToken;
+/** Holds the token for this session only (never written to storage). */
+export const useToken = (token: string): void => { memoryToken = token; };
+/** Drops it from memory (lock); the encrypted copy stays. */
+export const dropToken = (): void => { memoryToken = null; };
+/**
+ * Reads, then wipes, a token saved in plain text by older versions, so it can be re-saved locked.
+ * Nothing readable is left behind even if the user never sets up the lock.
+ */
+export function takeLegacyToken(): string | null {
+  const t = storage.get(TOKEN_KEY);
+  storage.remove(TOKEN_KEY);
+  return t;
+}
 
 export class GitHubError extends Error {
   constructor(message: string, readonly status: number) {
@@ -64,7 +77,8 @@ function describeError(status: number, body: ErrorBody | null): string {
 const READ_TIMEOUT_MS = 20_000;
 
 async function request<T>(path: string, init: RequestInit = {}, token: string | null = getToken()): Promise<T> {
-  if (!token) throw new GitHubError('No token saved', 401);
+  // Status 0, not 401: a locked app must never be mistaken for a revoked token (that wipes the vault).
+  if (!token) throw new GitHubError('Locked. Unlock to continue.', 0);
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token}`,
@@ -114,6 +128,7 @@ export interface ProbeResult {
 
 /** Like `request`, but never throws: used by the token check. */
 export async function probe(path: string, init: RequestInit = {}, token: string | null = getToken()): Promise<ProbeResult> {
+  if (!token) return { ok: false, status: 0, body: null, message: 'Locked. Unlock to continue.', scopes: null, sso: null };
   try {
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` };
     if (init.body) headers['Content-Type'] = 'application/json';

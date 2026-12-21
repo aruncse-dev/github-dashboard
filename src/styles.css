@@ -159,6 +159,9 @@ select.form-control {
   border-radius: 6px; padding: 16px; display: grid; gap: 12px;
 }
 .login-error { color: var(--danger); font-size: 13px; margin: 0; }
+.lock-text { margin: 0; font-size: 14px; color: var(--fg); }
+#lockMain { gap: 8px; }
+#lockForget { color: var(--fg-muted); }
 .login-error.warn { color: var(--attention); }
 .callout {
   width: 100%; margin-top: 16px; padding: 16px; border: 1px solid var(--border);
