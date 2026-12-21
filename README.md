@@ -8,17 +8,18 @@ pick an org and repo (with ★ favourites), list open and closed PRs, see review
 ## Run locally
 
 ```bash
-npm install
-npm run dev          # http://localhost:5173, plus a Network URL for your phone
+npm ci               # exact versions from package-lock.json; install scripts are off (.npmrc)
+npm run dev          # http://localhost:5173 (this computer only)
 ```
 
-The dev server listens on all interfaces (`server.host: true` in `vite.config.ts`). A phone on the same Wi-Fi can open the **Network** URL that Vite prints, e.g. `http://192.168.x.x:5173`. If the phone can't connect, allow incoming connections for Node in macOS **System Settings → Network → Firewall**.
-
-For testing on a phone, prefer the **production preview**. It doesn't reload while code is being edited, and it loads exactly like the deployed site (CSP active):
+The dev and preview servers listen on `localhost` only. A dev server reachable from the network is an attack surface (Vite has had remote-code-execution and file-read advisories for exactly that setup), so exposing it is opt-in. To test on a phone on the same **trusted** Wi-Fi, prefer the **production preview**: it doesn't reload while code is being edited, and it loads exactly like the deployed site (CSP active):
 
 ```bash
-npm run build && npm run preview   # http://<your-ip>:4173
+npm run build && npm run preview:lan   # http://<your-ip>:4173
+npm run dev:lan                        # dev server on the network, if you must
 ```
+
+Stop it when you're done, and never run the `:lan` scripts on public or shared Wi-Fi. If the phone can't connect, allow incoming connections for Node in macOS **System Settings → Network → Firewall**.
 
 `mock.html` is the original clickable design mock with sample data (open `/mock.html#demo` on the dev server).
 
@@ -31,7 +32,7 @@ npm run build && npm run preview   # http://<your-ip>:4173
 
 The site contains no secrets, so the repo can be public. Each device and browser keeps its own token. Use **Forget token** (the sign-out icon) on shared devices.
 
-Other static hosts work the same way: upload the `dist/` folder to Cloudflare Pages, Netlify or Vercel.
+Other static hosts work the same way: upload the `dist/` folder to Cloudflare Pages, Netlify or Vercel. They also get full security headers (including clickjacking protection): `vercel.json` for Vercel, and the generated `dist/_headers` for Netlify and Cloudflare Pages. See [SECURITY.md](SECURITY.md).
 
 ## Install as an app
 
@@ -111,6 +112,10 @@ src/main.ts       state, rendering and event wiring
 src/code.ts       Code view: branch picker, folders, file viewer
 src/zoom.ts       zoom / wrap / full screen for diffs and files
 src/keychecks.ts  per-repo key checks for card counts
+SECURITY.md       threat model, protections and the repository settings checklist
+vercel.json       Vercel build + security headers (checked against vite.config.ts)
+.npmrc            no install scripts, exact versions
+.github/          deploy + security-check workflows (SHA-pinned), Dependabot
 src/api.ts        token storage, plus REST and GraphQL fetch helpers
 src/queries.ts    GraphQL queries, types and check-status helpers
 src/ui.ts         icons, escaping, toasts, dialogs and diff rendering

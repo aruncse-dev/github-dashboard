@@ -2122,4 +2122,10 @@ function init(): void {
   else showLogin();
 }
 
-init();
+// Clickjacking guard: never run inside another site's frame (GitHub Pages can't send
+// frame-ancestors / X-Frame-Options headers). A framed page could trick a tap on Merge.
+if (window.top !== window.self) {
+  document.body.textContent = 'PR Dashboard can’t be shown inside another page. Open it directly.';
+} else {
+  init();
+}

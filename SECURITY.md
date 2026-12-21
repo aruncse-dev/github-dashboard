@@ -1,0 +1,47 @@
+# Security
+
+PR Dashboard holds a GitHub token that can approve and merge pull requests, so it is built to keep that token in this browser, to run only its own code, and to keep the build and deploy pipeline from being turned against it.
+
+## Reporting a problem
+
+Please don't open a public issue. Use **Security → Report a vulnerability** on this repository (private vulnerability reporting).
+
+## What protects the app
+
+| Threat | Protection |
+|---|---|
+| Token sent somewhere else | No backend. The token lives in this browser's `localStorage` and goes only to `api.github.com`; the Content-Security-Policy (`connect-src https://api.github.com`) makes the browser block any other destination. |
+| Script injection (XSS) stealing the token | CSP `script-src 'self'`: no inline or third-party scripts. All GitHub data is escaped before display; PR descriptions and comments (GitHub's HTML) pass a strict allowlist sanitizer (`src/markdown.ts`) that drops scripts, styles, SVG/MathML, forms and event attributes, and allows only http(s)/mailto links. |
+| Clickjacking (tricking a tap on Merge) | The app refuses to run inside a frame (`src/main.ts`). On hosts that send headers: `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
+| Leaking URLs or tokens to other sites | `Referrer-Policy: no-referrer`; external links use `noopener noreferrer`. The service worker never caches API calls. |
+| Malicious npm package (e.g. the 2025 Shai-Hulud worm) | Only two dev dependencies (Vite, TypeScript), exact versions, every package pinned with an integrity hash in `package-lock.json`. Install scripts are disabled (`.npmrc`, and `--ignore-scripts` in CI). CI verifies npm registry signatures and fails if a new package wants an install script or comes from another registry. Dependabot waits 7 days before proposing new releases. |
+| Hijacked GitHub Action (e.g. the 2025 tj-actions tag rewrite) | Every action is pinned to a full commit SHA; CI fails on an unpinned `uses:`. |
+| Workflow token abuse | Workflows grant no permissions by default; each job asks for the minimum (`contents: read` to build; `pages: write` + `id-token: write` only in the deploy job). Checkout doesn't keep credentials. No `pull_request_target`, no secrets, no shared build cache. Pull requests run only read-only checks. |
+| Exposed dev server (Vite remote-code-execution advisory GHSA-p4f5-76q4-ffq7) | Vite 8.3.8 (fixed). Dev and preview servers bind to `localhost`; network access is the explicit `npm run dev:lan` / `preview:lan`. |
+
+## Hosting
+
+- **GitHub Pages** (current): CSP comes from the `<meta>` tag the build adds. Pages can't send headers, which is why the frame guard lives in the app.
+- **Vercel**: `vercel.json` sets the build and the full header set (CSP with `frame-ancestors`, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP). The build fails if `vercel.json` drifts from the headers in `vite.config.ts`.
+- **Netlify / Cloudflare Pages**: the build writes the same headers to `dist/_headers`.
+
+## Repository settings to keep on (owner checklist)
+
+These live in GitHub settings, not in code. Check them once:
+
+1. **Settings → Code security**: turn on *Dependabot alerts*, *Dependabot security updates*, *Secret scanning* with *Push protection*, *Private vulnerability reporting*, and *Code scanning → CodeQL default setup*.
+2. **Settings → Actions → General**:
+   - *Workflow permissions*: **Read repository contents** (not read/write); leave *Allow GitHub Actions to create and approve pull requests* off.
+   - *Actions permissions*: allow only GitHub-made actions (or *Require actions to be pinned to a full-length commit SHA* where offered).
+   - *Fork pull request workflows*: require approval for all outside contributors.
+3. **Settings → Rules → Rulesets** for `main`: require a pull request, block force pushes and deletion, require the *Security checks* workflow to pass.
+4. **Settings → Environments → github-pages**: deployment branches = `main` only.
+5. **Settings → Pages**: *Enforce HTTPS* on.
+6. Review **Deploy keys**, **Webhooks**, **Collaborators** and **GitHub Apps** for anything you don't recognise. Delete merged branches you no longer need.
+7. Your account: two-factor authentication on (passkey or app, not SMS).
+
+## Using a token safely
+
+- Prefer a **fine-grained** token limited to the repositories you need, with an **expiry** (e.g. 30–90 days) and only the permissions in the README table. Skip *Contents: Read and write* unless you merge from the app.
+- Use **Forget token** on shared devices. Anyone who can run code in this browser profile (a malicious extension, for example) can read `localStorage`; keep extensions to a minimum in the browser you use for this.
+- If a token may have leaked, revoke it at GitHub → Settings → Developer settings → Personal access tokens. GitHub's security log shows where it was used.
