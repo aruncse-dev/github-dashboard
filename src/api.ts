@@ -2,6 +2,19 @@
 // only to api.github.com (the production CSP enforces that too).
 
 const API = 'https://api.github.com';
+
+/**
+ * The only place a URL that carries the token is built. Refuses anything that would leave
+ * api.github.com (e.g. a path like "@evil.example/x" turning the host into userinfo), so the
+ * token can't be sent elsewhere even if a bad path slips through. CSP connect-src backs this up.
+ */
+function apiUrl(path: string): string {
+  const url = new URL(API + path);
+  if (!path.startsWith('/') || url.origin !== API || url.username || url.password) {
+    throw new GitHubError('Refused to send the token outside api.github.com', 0);
+  }
+  return url.href;
+}
 const TOKEN_KEY = 'gh_pr_token';
 
 export const storage = {
@@ -62,7 +75,7 @@ async function request<T>(path: string, init: RequestInit = {}, token: string | 
   const ctrl = isRead ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), READ_TIMEOUT_MS) : undefined;
   try {
-    const res = await fetch(API + path, { ...init, headers, cache: 'no-store', signal: ctrl?.signal });
+    const res = await fetch(apiUrl(path), { ...init, headers, cache: 'no-store', signal: ctrl?.signal });
     if (res.status === 204) return undefined as T;
     const body = await res.json().catch(() => null);
     if (ctrl?.signal.aborted) throw new DOMException('Timed out', 'AbortError');
@@ -104,7 +117,7 @@ export async function probe(path: string, init: RequestInit = {}, token: string 
   try {
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` };
     if (init.body) headers['Content-Type'] = 'application/json';
-    const res = await fetch(API + path, { ...init, headers, cache: 'no-store' });
+    const res = await fetch(apiUrl(path), { ...init, headers, cache: 'no-store' });
     const body = await res.json().catch(() => null);
     const gqlErrors = (body as { errors?: Array<{ message: string }> } | null)?.errors;
     const ok = res.ok && !gqlErrors?.length;

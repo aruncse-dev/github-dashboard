@@ -10,7 +10,7 @@ Please don't open a public issue. Use **Security → Report a vulnerability** on
 
 | Threat | Protection |
 |---|---|
-| Token sent somewhere else | No backend. The token lives in this browser's `localStorage` and goes only to `api.github.com`; the Content-Security-Policy (`connect-src https://api.github.com`) makes the browser block any other destination. |
+| Token sent somewhere else | No backend. The token lives in this browser's `localStorage` and goes only to `api.github.com`; the Content-Security-Policy (`connect-src 'self' https://api.github.com`) makes the browser block any other destination, and the app's request code refuses any URL that isn't on `api.github.com`. |
 | Script injection (XSS) stealing the token | CSP `script-src 'self'`: no inline or third-party scripts. All GitHub data is escaped before display; PR descriptions and comments (GitHub's HTML) pass a strict allowlist sanitizer (`src/markdown.ts`) that drops scripts, styles, SVG/MathML, forms and event attributes, and allows only http(s)/mailto links. |
 | Clickjacking (tricking a tap on Merge) | The app refuses to run inside a frame (`src/main.ts`). On hosts that send headers: `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Leaking URLs or tokens to other sites | `Referrer-Policy: no-referrer`; external links use `noopener noreferrer`. The service worker never caches API calls. |
@@ -22,6 +22,7 @@ Please don't open a public issue. Use **Security → Report a vulnerability** on
 ## Hosting
 
 - **GitHub Pages** (current): CSP comes from the `<meta>` tag the build adds. Pages can't send headers, which is why the frame guard lives in the app.
+  - **Shared origin:** every Pages site of an account is served from the same origin, `https://aruncse-dev.github.io`, and browsers give one origin one `localStorage`. Any other Pages site under this account (another repo's Pages, or an `aruncse-dev.github.io` repo) could read the saved token. Today no other aruncse-dev repo uses Pages. **Keep it that way**, or serve this app from Vercel or a custom domain, which gets its own origin. `*.vercel.app` sites are separate origins, so Vercel doesn't have this issue.
 - **Vercel**: `vercel.json` sets the build and the full header set (CSP with `frame-ancestors`, HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP). The build fails if `vercel.json` drifts from the headers in `vite.config.ts`.
 - **Netlify / Cloudflare Pages**: the build writes the same headers to `dist/_headers`.
 
@@ -36,9 +37,17 @@ These live in GitHub settings, not in code. Check them once:
    - *Fork pull request workflows*: require approval for all outside contributors.
 3. **Settings → Rules → Rulesets** for `main`: require a pull request, block force pushes and deletion, require the *Security checks* workflow to pass.
 4. **Settings → Environments → github-pages**: deployment branches = `main` only.
-5. **Settings → Pages**: *Enforce HTTPS* on.
+5. **Settings → Pages**: *Enforce HTTPS* on. Don't turn on Pages for any other repository under this account (see *Shared origin* above).
 6. Review **Deploy keys**, **Webhooks**, **Collaborators** and **GitHub Apps** for anything you don't recognise. Delete merged branches you no longer need.
 7. Your account: two-factor authentication on (passkey or app, not SMS).
+
+## Vercel project settings (if deployed there)
+
+1. **Settings → Git**: connected only to `aruncse-dev/github-dashboard`. Production branch is `main`. Leave *Git Fork Protection* on, so pull requests from forks don't deploy without approval.
+2. **Settings → Environment Variables**: none are needed. This app has no server and no secrets. Never add a GitHub token here.
+3. **Settings → Deployment Protection**: *Vercel Authentication* on for previews (Standard Protection).
+4. Leave **Web Analytics**, **Speed Insights** and the **Vercel Toolbar** off. They inject third-party scripts into the page that holds your token. The CSP blocks them anyway, so they wouldn't work.
+5. Team: two-factor authentication on, and no members you don't recognise.
 
 ## Using a token safely
 
