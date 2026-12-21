@@ -77,6 +77,7 @@ function showScreen(id: 'login' | 'lock' | 'app'): void {
 }
 
 function showLogin(message = ''): void {
+  closeDialogs();
   showScreen('login');
   $('#tokenCheck').classList.add('hidden');
   $('#loginContinue').classList.add('hidden');
@@ -1435,7 +1436,7 @@ function repoItem(r: Repo): PickItem {
     count: r.pullRequests.totalCount >= 0 ? r.pullRequests.totalCount : undefined,
     fav: favorites.isRepo(state.owner, r.name),
     extra:
-      (r.primaryLanguage ? `<span><span class="lang-dot" style="background:${esc(r.primaryLanguage.color ?? '#8b949e')}"></span>${esc(r.primaryLanguage.name)}</span>` : '') +
+      (r.primaryLanguage ? `<span><span class="lang-dot" style="background:${/^#[0-9a-f]{3,8}$/i.test(r.primaryLanguage.color ?? '') ? r.primaryLanguage.color : '#8b949e'}"></span>${esc(r.primaryLanguage.name)}</span>` : '') +
       `<span class="Label" style="height:18px;line-height:16px">${r.isPrivate ? 'Private' : 'Public'}</span>` +
       (r.pushedAt ? `<span>Updated ${esc(timeAgo(r.pushedAt))}</span>` : ''),
   };
@@ -1664,9 +1665,7 @@ type Theme = 'auto' | 'light' | 'dark';
 function applyTheme(t: Theme): void {
   if (t === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', t);
-  const btn = $('#themeBtn');
-  btn.textContent = { auto: '◐', light: '☀', dark: '☾' }[t];
-  btn.title = `Theme: ${t}`;
+  document.querySelectorAll<HTMLElement>('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === t)));
   storage.set(THEME_KEY, t);
 }
 
@@ -1884,7 +1883,13 @@ async function runLock(newPasskey = false): Promise<void> {
   const mode = lockMode;
   try {
     if (mode.kind === 'setup') {
-      await withBusy($<HTMLButtonElement>('#lockMain'), () => lockToken(mode.token, newPasskey));
+      const result = await withBusy($<HTMLButtonElement>('#lockMain'), () => lockToken(mode.token, newPasskey));
+      if (result === 'confirm') {
+        // Passkey created; Safari needs a fresh tap before it shows the next check.
+        $('#lockText').textContent = 'Passkey created. Tap once more and confirm with your fingerprint, face or passcode to finish.';
+        $('#lockMainLabel').textContent = 'Finish';
+        return;
+      }
       useToken(mode.token);
     } else {
       useToken(await withBusy($<HTMLButtonElement>('#lockMain'), () => unlockToken()));
@@ -1894,7 +1899,7 @@ async function runLock(newPasskey = false): Promise<void> {
     const err = e instanceof LockError ? e : new LockError((e as Error).message, 'failed');
     setLockMessage(err.message);
     if (mode.kind === 'setup') {
-      $('#lockNew').classList.toggle('hidden', err.kind === 'unsupported');
+      $('#lockNew').classList.remove('hidden');
       // Only when this device can't do it at all: use the token without saving it anywhere.
       $('#lockSession').classList.toggle('hidden', err.kind !== 'unsupported');
     }
@@ -1956,13 +1961,21 @@ function init(): void {
   initDialogs();
   setWarningHandler((msg) => toast(msg, 'err'));
 
-  let theme = (storage.get(THEME_KEY) as Theme | null) ?? 'auto';
-  applyTheme(theme);
-  $('#themeBtn').addEventListener('click', () => {
-    const order: Theme[] = ['auto', 'light', 'dark'];
-    theme = order[(order.indexOf(theme) + 1) % order.length];
-    applyTheme(theme);
+  applyTheme((storage.get(THEME_KEY) as Theme | null) ?? 'auto');
+  document.querySelectorAll<HTMLElement>('[data-theme-opt]').forEach((b) =>
+    b.addEventListener('click', () => applyTheme(b.dataset.themeOpt as Theme)));
+
+  // Account menu: theme, lock, token check and sign-out live here so the header fits small phones.
+  $('#meBtn').addEventListener('click', () => {
+    const me = state.viewer;
+    const av = $<HTMLImageElement>('#acctAvatar');
+    av.classList.toggle('hidden', !me?.avatarUrl);
+    if (me?.avatarUrl) av.src = me.avatarUrl;
+    $('#acctLogin').textContent = me ? `Signed in as ${me.login}` : 'Signed in';
+    openDialog('#accountSheet');
   });
+  $('#acctLock').addEventListener('click', () => lockNow());
+  $('#acctDiag').addEventListener('click', () => { closeDialogs(); void runDiagnostics(); });
 
   // Token type tabs on the sign-in page.
   document.querySelectorAll<HTMLElement>('[data-ttab]').forEach((tab) =>

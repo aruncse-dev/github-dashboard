@@ -96,11 +96,9 @@
             <button type="button" data-view="prs" aria-pressed="true" title="Pull requests"><span data-icon="open"></span><span class="v-long">Pull requests</span><span class="v-short">PRs</span></button>
             <button type="button" data-view="code" aria-pressed="false" title="Browse code on any branch"><span data-icon="code"></span><span>Code</span></button>
           </nav>
-          <button class="btn btn-invisible btn-icon" id="themeBtn" title="Theme: auto" aria-label="Toggle theme">◐</button>
           <button class="btn btn-invisible btn-icon" id="refreshBtn" title="Refresh" aria-label="Refresh" data-icon="sync"></button>
           <button class="btn btn-invisible btn-icon" id="lockBtn" title="Lock now" aria-label="Lock now" data-icon="lock"></button>
-          <button class="btn btn-invisible btn-icon" id="logoutBtn" title="Forget token on this device" aria-label="Forget token" data-icon="signout"></button>
-          <img class="avatar" id="meAvatar" alt="" referrerpolicy="no-referrer">
+          <button class="me-btn" id="meBtn" type="button" aria-haspopup="dialog" title="Account and settings" aria-label="Account and settings"><img class="avatar" id="meAvatar" alt="" referrerpolicy="no-referrer"></button>
         </div>
       </header>
 
@@ -185,6 +183,31 @@
         <div class="Overlay-footer">
           <button class="btn" id="diagCopy">Copy report</button>
           <button class="btn btn-primary" id="diagRerun">Run again</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Account and settings (opened from the avatar) -->
+    <div class="Overlay-backdrop hidden" id="accountSheet">
+      <div class="Overlay" role="dialog" aria-modal="true" aria-labelledby="accountTitle" style="max-width:420px">
+        <div class="Overlay-header">
+          <img class="avatar" id="acctAvatar" alt="" referrerpolicy="no-referrer">
+          <div><h2 class="Overlay-title" id="accountTitle">Account</h2><p class="Overlay-desc" id="acctLogin"></p></div>
+          <button class="btn btn-invisible btn-icon" data-close aria-label="Close" data-icon="x"></button>
+        </div>
+        <div class="Overlay-body">
+          <div class="acct-row">
+            <span>Theme</span>
+            <div class="seg" role="group" aria-label="Theme">
+              <button type="button" data-theme-opt="auto">Auto</button>
+              <button type="button" data-theme-opt="light">Light</button>
+              <button type="button" data-theme-opt="dark">Dark</button>
+            </div>
+          </div>
+          <button class="btn acct-btn" id="acctLock" type="button"><span data-icon="lock"></span>Lock now</button>
+          <button class="btn acct-btn" id="acctDiag" type="button"><span data-icon="check"></span>Check token access</button>
+          <button class="btn acct-btn acct-danger" id="logoutBtn" type="button"><span data-icon="signout"></span>Forget token on this device</button>
+          <p class="d-muted acct-note">The app locks after 1 minute in the background or 10 minutes without use. Unlocking needs your fingerprint, face or passcode.</p>
         </div>
       </div>
     </div>

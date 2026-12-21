@@ -81,9 +81,7 @@ async function verify(cred: string, salt: Uint8Array<ArrayBuffer>): Promise<Arra
     throw asLockError(e);
   }
   if (!got) throw new LockError('The device check failed.', 'failed');
-  // Flags byte follows the 32-byte RP ID hash; bit 2 = the user was verified (biometric or passcode).
-  const flags = new Uint8Array((got.response as AuthenticatorAssertionResponse).authenticatorData)[32];
-  if (!(flags & 0x04)) throw new LockError('Your phone didn’t confirm a fingerprint, face or passcode.', 'failed');
+  if (!userVerified((got.response as AuthenticatorAssertionResponse).authenticatorData)) throw new LockError('Your phone didn’t confirm a fingerprint, face or passcode.', 'failed');
   const out = prfOutput(got);
   if (!out) throw new LockError('This passkey can’t protect data (no PRF support). Try a different browser or passkey provider.', 'unsupported');
   return out;
@@ -95,7 +93,15 @@ async function aesKey(prf: ArrayBuffer, usage: KeyUsage): Promise<CryptoKey> {
     base, { name: 'AES-GCM', length: 256 }, false, [usage]);
 }
 
-async function createPasskey(): Promise<Passkey> {
+/** User-verified flag (bit 2) of authenticator data, which follows the 32-byte RP ID hash. */
+const userVerified = (authData: ArrayBuffer): boolean => !!(new Uint8Array(authData)[32] & 0x04);
+
+/**
+ * Creates the passkey and, where the browser supports it, gets the PRF output for `salt` in the
+ * same prompt. Safari only allows a passkey prompt straight after a tap, so a second prompt here
+ * would fail on iPhone; when no output comes back, the caller asks for one more tap instead.
+ */
+async function createPasskey(salt: Uint8Array<ArrayBuffer>): Promise<{ pk: Passkey; prf: ArrayBuffer | null }> {
   const known = read<Passkey>(PASSKEY_KEY);
   const user = known?.user ?? b64(random(16)); // same user id: the phone replaces the old passkey instead of adding another
   let cred: PublicKeyCredential | null;
@@ -108,7 +114,7 @@ async function createPasskey(): Promise<Passkey> {
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
         timeout: 120_000,
-        extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
+        extensions: { prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs,
       },
     }) as PublicKeyCredential | null;
   } catch (e) {
@@ -121,33 +127,38 @@ async function createPasskey(): Promise<Passkey> {
   }
   const pk = { cred: b64(cred.rawId), user };
   storage.set(PASSKEY_KEY, JSON.stringify(pk));
-  return pk;
+  // Use the output only if this prompt provably included the biometric/passcode check.
+  const res = cred.response as AuthenticatorAttestationResponse;
+  const verified = typeof res.getAuthenticatorData === 'function' && userVerified(res.getAuthenticatorData());
+  return { pk, prf: verified ? prfOutput(cred) : null };
 }
 
 /**
  * Encrypts the token under this device's passkey and saves only the ciphertext.
  * Reuses the passkey from an earlier sign-in when there is one; otherwise creates it.
+ * Returns 'confirm' when the new passkey needs one more tap (one more check) to finish.
  */
-export async function lockToken(token: string, newPasskey = false): Promise<void> {
+export async function lockToken(token: string, newPasskey = false): Promise<'done' | 'confirm'> {
   const salt = random(32);
-  let pk = newPasskey ? null : read<Passkey>(PASSKEY_KEY);
-  let prf: ArrayBuffer | null = null;
-  if (pk) {
-    try { prf = await verify(pk.cred, salt); } catch (e) {
-      if (asLockError(e).kind === 'cancelled') throw asLockError(e);
-      pk = null; // passkey deleted from the phone, or unusable: make a new one
-    }
-  }
-  if (!pk) {
-    pk = await createPasskey();
-    prf = await verify(pk.cred, salt);
+  const known = newPasskey ? null : read<Passkey>(PASSKEY_KEY);
+  let cred: string;
+  let prf: ArrayBuffer | null;
+  if (known) {
+    cred = known.cred;
+    prf = await verify(cred, salt); // if this passkey is gone, the screen offers "Use a new passkey"
+  } else {
+    const made = await createPasskey(salt);
+    cred = made.pk.cred;
+    prf = made.prf;
+    if (!prf) return 'confirm';
   }
   const iv = random(12);
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad() },
-    await aesKey(prf!, 'encrypt'), new TextEncoder().encode(token));
-  const vault: Vault = { v: 1, cred: pk.cred, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+    await aesKey(prf, 'encrypt'), new TextEncoder().encode(token));
+  const vault: Vault = { v: 1, cred, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
   storage.set(VAULT_KEY, JSON.stringify(vault));
   if (!hasVault()) throw new LockError('This browser didn’t let the app save data.', 'unsupported');
+  return 'done';
 }
 
 /** Asks for the biometric/passcode check and returns the decrypted token. */
