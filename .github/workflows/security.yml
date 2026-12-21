@@ -1,0 +1,51 @@
+name: Security checks
+
+# Read-only checks on every pull request and push to main, and weekly so new advisories
+# against the locked dependencies show up even when nothing changes here.
+# Uses `pull_request` (never `pull_request_target`): code from a pull request runs with a
+# read-only token and no secrets.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Registry signatures
+        run: npm audit signatures
+      - name: Known vulnerabilities (high and critical)
+        run: npm audit --audit-level=high
+      - name: No package may run install scripts
+        run: |
+          node -e '
+            const p = require("./package-lock.json").packages;
+            const allowed = new Set(["node_modules/fsevents"]); // macOS-only, ships prebuilt; scripts are off anyway
+            const bad = Object.entries(p).filter(([k, v]) => v.hasInstallScript && !allowed.has(k)).map(([k]) => k);
+            if (bad.length) { console.error("New packages with install scripts:", bad.join(", ")); process.exit(1); }
+            const hosts = new Set(Object.values(p).filter((v) => v.resolved).map((v) => new URL(v.resolved).host));
+            if ([...hosts].some((h) => h !== "registry.npmjs.org")) { console.error("Unexpected registries:", [...hosts]); process.exit(1); }
+          '
+      - name: Workflows pin every action to a commit SHA
+        run: |
+          if grep -nE '^\s*-?\s*uses:\s*[^#]+@' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}(\s|$)'; then
+            echo "Pin the actions above to a full commit SHA."; exit 1
+          fi
+      - run: npm run build

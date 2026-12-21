@@ -1,5 +1,5 @@
 import {
-  GitHubError, forgetToken, getToken, isFineGrained, probe, rest, saveToken, setWarningHandler, storage,
+  GitHubError, dropToken, getToken, isFineGrained, probe, rest, setWarningHandler, storage, takeLegacyToken, useToken,
   type MergeMethod, type RestFile, type RestPull, type ReviewEvent,
 } from './api';
 import {
@@ -14,6 +14,7 @@ import { initZoom } from './zoom';
 import { codeView, openBlob } from './code';
 import { favorites } from './favorites';
 import { checkToken, type Requirement } from './tokencheck';
+import { hasVault, LockError, lockToken, removeVault, unlockToken } from './lock';
 import { actionsBucket, actionsForCommit, actionsText, type Job, type WorkflowRun } from './actions';
 import type { CheckSummary } from './queries';
 import { cache } from './cache';
@@ -71,9 +72,12 @@ const repoOf = (pr: PullRequest) => pr.repository.name;
 
 // ---------- Boot / auth ----------
 
+function showScreen(id: 'login' | 'lock' | 'app'): void {
+  for (const s of ['login', 'lock', 'app']) $(`#${s}`).classList.toggle('hidden', s !== id);
+}
+
 function showLogin(message = ''): void {
-  $('#app').classList.add('hidden');
-  $('#login').classList.remove('hidden');
+  showScreen('login');
   $('#tokenCheck').classList.add('hidden');
   $('#loginContinue').classList.add('hidden');
   setLoginMessage(message);
@@ -106,8 +110,8 @@ function renderTokenCheck(items: Requirement[]): void {
 }
 
 async function boot(): Promise<void> {
-  $('#login').classList.add('hidden');
-  $('#app').classList.remove('hidden');
+  booted = true;
+  showScreen('app');
   $('#list').innerHTML = '<div class="loading-row"><span class="spinner"></span></div>';
   $('#listError').classList.add('hidden');
   try {
@@ -120,7 +124,7 @@ async function boot(): Promise<void> {
     }
   } catch (e) {
     if (e instanceof GitHubError && e.status === 401) {
-      forgetToken();
+      signOut();
       return showLogin('Saved token no longer works. Please sign in again.');
     }
     $('#list').innerHTML = ''; // stop the spinner: the error box says what happened
@@ -225,7 +229,7 @@ async function loadPrs(reset: boolean): Promise<void> {
   } catch (e) {
     if (seq !== state.loadSeq) return;
     if (e instanceof GitHubError && e.status === 401) {
-      forgetToken();
+      signOut();
       return showLogin('Saved token no longer works. Please sign in again.');
     }
     if (reset) $('#list').innerHTML = '';
@@ -1824,6 +1828,123 @@ async function openPrByNumber(n: number): Promise<void> {
   }
 }
 
+// ---------- Device lock ----------
+// The token is saved only encrypted under a passkey that needs the phone's biometric or passcode
+// (lock.ts). The app locks itself after LOCK_HIDDEN_MS in the background or LOCK_IDLE_MS idle.
+
+const LOCK_HIDDEN_MS = 60_000;
+const LOCK_IDLE_MS = 10 * 60_000;
+let booted = false;
+let lastActive = Date.now();
+let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+
+type LockMode = { kind: 'unlock' } | { kind: 'setup'; token: string; note?: string };
+let lockMode: LockMode = { kind: 'unlock' };
+
+/** Forgets the token everywhere on this device (the passkey itself stays in the phone's password manager). */
+function signOut(): void {
+  dropToken();
+  removeVault();
+}
+
+function setLockMessage(message: string): void {
+  const el = $('#lockError');
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function showLock(mode: LockMode = { kind: 'unlock' }, message = ''): void {
+  lockMode = mode;
+  closeDialogs();
+  showScreen('lock');
+  const setup = mode.kind === 'setup';
+  $('#lockTitle').textContent = setup ? 'Protect your token' : 'PR Dashboard is locked';
+  $('#lockText').textContent = setup
+    ? `${mode.note ? `${mode.note} ` : ''}Your phone will ask for your fingerprint, face or passcode now and every time you open the app. The token is saved only in encrypted form that can’t be read without that check.`
+    : 'Unlock with your fingerprint, face or phone passcode.';
+  $('#lockMainLabel').textContent = setup ? 'Protect with passkey' : 'Unlock';
+  $('#lockForget').textContent = setup ? 'Cancel' : 'Forget token and sign in again';
+  $('#lockNew').classList.add('hidden');
+  $('#lockSession').classList.add('hidden');
+  setLockMessage(message);
+}
+
+function enterApp(): void {
+  lastActive = Date.now();
+  if (booted) {
+    showScreen('app');
+    reloadView();
+  } else {
+    void boot();
+  }
+}
+
+async function runLock(newPasskey = false): Promise<void> {
+  setLockMessage('');
+  const mode = lockMode;
+  try {
+    if (mode.kind === 'setup') {
+      await withBusy($<HTMLButtonElement>('#lockMain'), () => lockToken(mode.token, newPasskey));
+      useToken(mode.token);
+    } else {
+      useToken(await withBusy($<HTMLButtonElement>('#lockMain'), () => unlockToken()));
+    }
+    enterApp();
+  } catch (e) {
+    const err = e instanceof LockError ? e : new LockError((e as Error).message, 'failed');
+    setLockMessage(err.message);
+    if (mode.kind === 'setup') {
+      $('#lockNew').classList.toggle('hidden', err.kind === 'unsupported');
+      // Only when this device can't do it at all: use the token without saving it anywhere.
+      $('#lockSession').classList.toggle('hidden', err.kind !== 'unsupported');
+    }
+  }
+}
+
+/** Drops the token from memory. With a saved (encrypted) token, shows the lock screen; otherwise sign-in. */
+function lockNow(): void {
+  if (!getToken()) return;
+  dropToken();
+  if (hasVault()) showLock();
+  else showLogin('Signed out: the token was used for this session only.');
+}
+
+function initLock(): void {
+  $('#lockMain').addEventListener('click', () => void runLock());
+  $('#lockNew').addEventListener('click', () => void runLock(true));
+  $('#lockSession').addEventListener('click', () => {
+    if (lockMode.kind !== 'setup') return;
+    useToken(lockMode.token);
+    lockMode = { kind: 'unlock' };
+    enterApp();
+  });
+  $('#lockForget').addEventListener('click', () => {
+    if (lockMode.kind === 'unlock') {
+      if (!confirm('Forget the saved token on this device? You’ll need to paste a token again.')) return;
+      signOut();
+      storage.remove(LAST_KEY);
+      cache.clear();
+    }
+    lockMode = { kind: 'unlock' };
+    showLogin();
+  });
+  $('#lockBtn').addEventListener('click', lockNow);
+
+  const touch = () => { lastActive = Date.now(); };
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, touch, { capture: true, passive: true });
+  setInterval(() => { if (getToken() && Date.now() - lastActive > LOCK_IDLE_MS) lockNow(); }, 15_000);
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(hiddenTimer);
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      hiddenTimer = setTimeout(lockNow, LOCK_HIDDEN_MS); // may fire late in the background; the check below covers that
+    } else if (hiddenAt && Date.now() - hiddenAt >= LOCK_HIDDEN_MS) {
+      lockNow();
+    }
+  });
+}
+
 // ---------- Wiring ----------
 
 function findPr(id: string | undefined): PullRequest | undefined {
@@ -1852,13 +1973,13 @@ function init(): void {
 
   // Sign in: the token is saved only if it meets the minimum requirements.
   let pendingToken: string | null = null;
+  // A good token is never saved as is: next, the device lock encrypts it (or it's used for this session only).
   const accept = (token: string) => {
-    saveToken(token);
     pendingToken = null;
     $<HTMLInputElement>('#token').value = '';
     $('#tokenCheck').classList.add('hidden');
     $('#loginContinue').classList.add('hidden');
-    void boot();
+    showLock({ kind: 'setup', token });
   };
   $('#token').addEventListener('input', () => {
     pendingToken = null;
@@ -1889,7 +2010,7 @@ function init(): void {
 
   $('#logoutBtn').addEventListener('click', () => {
     if (!confirm('Remove the token from this browser?')) return;
-    forgetToken();
+    signOut();
     storage.remove(LAST_KEY);
     cache.clear();
     state.prs = [];
@@ -2116,10 +2237,21 @@ function init(): void {
     void withBusy($<HTMLButtonElement>('#filesMoreBtn'), () => loadFilesPage(state.current!));
   });
 
+  initLock();
   registerServiceWorker();
 
-  if (getToken()) void boot();
+  // Older versions saved the token in plain text: it's wiped from storage right here and
+  // only kept (in memory) long enough to be re-saved under the device lock.
+  const legacy = takeLegacyToken();
+  if (hasVault()) showLock();
+  else if (legacy) showLock({ kind: 'setup', token: legacy, note: 'The app now keeps your token locked.' });
   else showLogin();
 }
 
-init();
+// Clickjacking guard: never run inside another site's frame (GitHub Pages can't send
+// frame-ancestors / X-Frame-Options headers). A framed page could trick a tap on Merge.
+if (window.top !== window.self) {
+  document.body.textContent = 'PR Dashboard can’t be shown inside another page. Open it directly.';
+} else {
+  init();
+}

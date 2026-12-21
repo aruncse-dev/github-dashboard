@@ -3,22 +3,23 @@
 A small, mobile-friendly page for doing quick pull-request work on GitHub from anywhere:
 pick an org and repo (with ★ favourites), list open and closed PRs, see review and CI check status, view changed files and diffs, submit a review (approve, request changes or comment), and merge. A **Code** view browses any branch of the repo, file by file.
 
-**The token never leaves your browser.** There's no backend. The page stores your token in `localStorage` on your device and sends it only to `https://api.github.com`. The production build includes a Content-Security-Policy (`connect-src https://api.github.com`), so the browser itself blocks requests anywhere else.
+**The token never leaves your browser, and it's locked behind your phone's fingerprint, face or passcode.** There's no backend. After you sign in, the app creates a passkey and saves the token only encrypted with a key that passkey produces after a biometric or passcode check (WebAuthn PRF). It asks again every time the app opens, after 1 minute in the background, after 10 minutes idle, or when you tap the lock icon. The token is sent only to `https://api.github.com`, and the production Content-Security-Policy (`connect-src 'self' https://api.github.com`) makes the browser block requests anywhere else. Browsers that can't do this (no passkey PRF support) can use a token for the current session only; it's never saved.
 
 ## Run locally
 
 ```bash
-npm install
-npm run dev          # http://localhost:5173, plus a Network URL for your phone
+npm ci               # exact versions from package-lock.json; install scripts are off (.npmrc)
+npm run dev          # http://localhost:5173 (this computer only)
 ```
 
-The dev server listens on all interfaces (`server.host: true` in `vite.config.ts`). A phone on the same Wi-Fi can open the **Network** URL that Vite prints, e.g. `http://192.168.x.x:5173`. If the phone can't connect, allow incoming connections for Node in macOS **System Settings → Network → Firewall**.
-
-For testing on a phone, prefer the **production preview**. It doesn't reload while code is being edited, and it loads exactly like the deployed site (CSP active):
+The dev and preview servers listen on `localhost` only. A dev server reachable from the network is an attack surface (Vite has had remote-code-execution and file-read advisories for exactly that setup), so exposing it is opt-in. To test on a phone on the same **trusted** Wi-Fi, prefer the **production preview**: it doesn't reload while code is being edited, and it loads exactly like the deployed site (CSP active):
 
 ```bash
-npm run build && npm run preview   # http://<your-ip>:4173
+npm run build && npm run preview:lan   # http://<your-ip>:4173
+npm run dev:lan                        # dev server on the network, if you must
 ```
+
+Stop it when you're done, and never run the `:lan` scripts on public or shared Wi-Fi. If the phone can't connect, allow incoming connections for Node in macOS **System Settings → Network → Firewall**.
 
 `mock.html` is the original clickable design mock with sample data (open `/mock.html#demo` on the dev server).
 
@@ -31,7 +32,7 @@ npm run build && npm run preview   # http://<your-ip>:4173
 
 The site contains no secrets, so the repo can be public. Each device and browser keeps its own token. Use **Forget token** (the sign-out icon) on shared devices.
 
-Other static hosts work the same way: upload the `dist/` folder to Cloudflare Pages, Netlify or Vercel.
+Other static hosts work the same way: upload the `dist/` folder to Cloudflare Pages, Netlify or Vercel. They also get full security headers (including clickjacking protection): `vercel.json` for Vercel, and the generated `dist/_headers` for Netlify and Cloudflare Pages. See [SECURITY.md](SECURITY.md).
 
 ## Install as an app
 
@@ -99,7 +100,7 @@ If your org enforces SAML SSO, authorize the token for the org (GitHub → Setti
 - Star (☆) orgs and repos in the pickers. Favourites always come first, and the pickers open on the Favourites tab.
 - The org list and each org's 30 most recently updated repos are cached in `localStorage` (`gh_pr_cache_v2`). The app fetches them only the first time, or when you tap **Sync** in a picker. Typing in the repo picker searches every repo in the org on GitHub. The header ↻ button reloads PRs only.
 - A single repository is always selected; there's no "all repositories" view. On load the app restores your last org and repo. If there isn't one, it picks the first favourite org and its first favourite repo, falling back to the most recently updated repo.
-- **Forget token** clears the token, the cache and the last selection, but keeps favourites (`gh_pr_favs`).
+- **Forget token** clears the encrypted token, the cache and the last selection, but keeps favourites (`gh_pr_favs`). The passkey stays in your phone's password manager (named *PR Dashboard*) and is reused at the next sign-in; delete it there if you stop using the app.
 
 The search box accepts GitHub search syntax (`author:name`, `label:bug`, `head:branch`, `base:main`, `review:approved`, `status:failure`, `created:>=2026-01-01`, `#123`). A suggestion dropdown offers these filters and their values, plus your recent searches. Use ↑/↓ and Enter, or tap.
 
@@ -111,6 +112,10 @@ src/main.ts       state, rendering and event wiring
 src/code.ts       Code view: branch picker, folders, file viewer
 src/zoom.ts       zoom / wrap / full screen for diffs and files
 src/keychecks.ts  per-repo key checks for card counts
+SECURITY.md       threat model, protections and the repository settings checklist
+vercel.json       Vercel build + security headers (checked against vite.config.ts)
+.npmrc            no install scripts, exact versions
+.github/          deploy + security-check workflows (SHA-pinned), Dependabot
 src/api.ts        token storage, plus REST and GraphQL fetch helpers
 src/queries.ts    GraphQL queries, types and check-status helpers
 src/ui.ts         icons, escaping, toasts, dialogs and diff rendering
